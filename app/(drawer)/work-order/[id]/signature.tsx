@@ -1,4 +1,3 @@
-// ✅ Add this new route so signature capture works:
 // app/(drawer)/work-order/[id]/signature.tsx
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
@@ -7,10 +6,14 @@ import SignatureScreen from "react-native-signature-canvas";
 
 import { getWorkOrderById, updateWorkOrder } from "../../../../src/storage/workOrders";
 import { colors } from "../../../../src/theme/colors";
-import { ui } from "../../../../src/theme/ui";
+import { PAGE_PAD, ui } from "../../../../src/theme/ui";
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
+}
+function todayYmd() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 export default function WorkOrderSignatureScreen() {
@@ -20,9 +23,23 @@ export default function WorkOrderSignatureScreen() {
   const sigRef = useRef<any>(null);
   const [saving, setSaving] = useState(false);
 
+  const onPressSave = useCallback(() => {
+    // ✅ Android: this is the most reliable way to trigger onOK
+    sigRef.current?.readSignature?.();
+  }, []);
+
+  const onPressClear = useCallback(() => {
+    sigRef.current?.clearSignature?.();
+  }, []);
+
   const onOK = useCallback(
     async (signatureDataUrl: string) => {
       if (!id) return;
+
+      if (!signatureDataUrl || typeof signatureDataUrl !== "string" || !signatureDataUrl.startsWith("data:image")) {
+        Alert.alert("Signature", "Could not capture signature. Please try again.");
+        return;
+      }
 
       try {
         setSaving(true);
@@ -34,13 +51,12 @@ export default function WorkOrderSignatureScreen() {
           return;
         }
 
-        const d = new Date();
-        const ymd = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-
         await updateWorkOrder(String(id), {
           customerSignature: signatureDataUrl,
-          customerSignedName: (wo as any)?.customerName ?? undefined,
-          customerSignedDate: ymd,
+          // keep typed name/date if already set
+          customerSignedName: (wo as any)?.customerSignedName ?? (wo as any)?.customerName ?? undefined,
+          customerSignedDate: (wo as any)?.customerSignedDate ?? todayYmd(),
+          updatedAt: new Date().toISOString(),
         } as any);
 
         router.back();
@@ -53,52 +69,91 @@ export default function WorkOrderSignatureScreen() {
     [id, router]
   );
 
+  const webStyle = `
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #ffffff;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .m-signature-pad {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      box-shadow: none;
+      border: none;
+      background: #ffffff;
+    }
+    .m-signature-pad--body {
+      flex: 1;
+      border: none;
+    }
+    canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+    .m-signature-pad--footer {
+      display: none;
+    }
+  `;
+
   return (
-    <View style={[ui.screen, { padding: 0 }]}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Stack.Screen options={{ title: "Customer Signature" }} />
 
-      <View style={{ padding: 14, gap: 10 }}>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Pressable onPress={() => router.back()} style={[ui.buttonGhost, { flex: 1 }]}>
-            <Text style={ui.buttonGhostText}>Cancel</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => sigRef.current?.clearSignature?.()}
-            style={({ pressed }) => ({
-              flex: 1,
-              paddingVertical: 12,
-              borderRadius: 12,
-              alignItems: "center",
-              backgroundColor: pressed ? colors.cardPressed : colors.card,
-              borderWidth: 1,
-              borderColor: colors.border,
-            })}
-          >
-            <Text style={{ color: colors.text, fontWeight: "900" }}>Clear</Text>
-          </Pressable>
-        </View>
+      {/* ✅ Native buttons (Android-safe) */}
+      <View style={{ paddingHorizontal: PAGE_PAD, paddingTop: 12, paddingBottom: 10, gap: 10, flexDirection: "row" }}>
+        <Pressable onPress={() => router.back()} style={[ui.buttonGhost, { flex: 1 }]}>
+          <Text style={ui.buttonGhostText}>Cancel</Text>
+        </Pressable>
 
-        <Text style={{ color: colors.mutedText, fontSize: 12 }}>
-          Sign below, then tap “Save” on the pad.
-        </Text>
+        <Pressable
+          onPress={onPressClear}
+          style={[ui.buttonGhost, { flex: 1, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }]}
+        >
+          <Text style={[ui.buttonGhostText, { color: colors.danger }]}>Clear</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={onPressSave}
+          disabled={saving}
+          style={[ui.buttonPrimary, { flex: 1, opacity: saving ? 0.6 : 1 }]}
+        >
+          <Text style={ui.buttonPrimaryText}>{saving ? "Saving..." : "Save"}</Text>
+        </Pressable>
       </View>
 
-      <View style={{ flex: 1, borderTopWidth: 1, borderTopColor: colors.border }}>
+      <Text style={{ color: colors.mutedText, fontSize: 12, paddingHorizontal: PAGE_PAD, paddingBottom: 10 }}>
+        Sign below, then tap <Text style={{ color: colors.text, fontWeight: "900" }}>Save</Text>.
+      </Text>
+
+      {/* ✅ Give Android a hard container with overflow hidden */}
+      <View
+        style={{
+          flex: 1,
+          marginHorizontal: PAGE_PAD,
+          marginBottom: PAGE_PAD,
+          borderRadius: 16,
+          overflow: "hidden",
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.card,
+        }}
+      >
         <SignatureScreen
           ref={sigRef}
           onOK={onOK}
           onEmpty={() => Alert.alert("Signature", "Please sign before saving.")}
-          descriptionText=""
-          clearText="Clear"
-          confirmText={saving ? "Saving..." : "Save"}
-          webStyle={`
-            .m-signature-pad { box-shadow: none; border: none; }
-            .m-signature-pad--body { border: none; }
-            .m-signature-pad--footer { display: flex; gap: 8px; padding: 10px; }
-            .m-signature-pad--footer .button { font-size: 16px; }
-          `}
+          webStyle={webStyle}
           autoClear={false}
-          backgroundColor="white"
+          backgroundColor="#ffffff"
+          // Android sometimes needs a tiny delay on load; leaving props minimal helps stability
+          descriptionText=""
         />
       </View>
     </View>
