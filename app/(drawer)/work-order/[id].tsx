@@ -154,6 +154,9 @@ export default function EditWorkOrderScreen() {
   const [scheduled, setScheduled] = useState(""); // YYYY-MM-DD
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
+  // ✅ signature date picker
+  const [signedDatePickerOpen, setSignedDatePickerOpen] = useState(false);
+
   const [notes, setNotes] = useState("");
   const [status, setStatus] = useState<WorkOrderStatus>("scheduled");
 
@@ -183,7 +186,7 @@ export default function EditWorkOrderScreen() {
   /** ---------- responsive layout ---------- */
   const isWide = width >= 768; // tablet+
   const fieldGrid = useMemo(() => gridStylesWithCols(isWide ? 2 : 1, 12), [isWide]);
-  const photoGrid = useMemo(() => gridStyles(width, 10), [width]); // 1/2/3 cols based on ui.ts breakpoints
+  const photoGrid = useMemo(() => gridStyles(width, 10), [width]);
 
   const headerTitle = useMemo(() => {
     const t = clean(title);
@@ -191,6 +194,11 @@ export default function EditWorkOrderScreen() {
   }, [title]);
 
   const canSave = useMemo(() => clean(title).length > 0 && !saving, [title, saving]);
+
+  const goJobs = useCallback(() => {
+    // ✅ Always go to Jobs list (never “back” to dashboard)
+    router.replace("/(drawer)/jobs");
+  }, [router]);
 
   const refresh = useCallback(async () => {
     if (!id) return;
@@ -223,7 +231,6 @@ export default function EditWorkOrderScreen() {
     const p = (wo as any).photos ?? (wo as any).images ?? (wo as any).photoUris ?? [];
     setPhotos(Array.isArray(p) ? p.filter(Boolean).map(String) : []);
 
-    // money lines
     const existingLines = (wo as any)?.money?.lines;
     if (Array.isArray(existingLines) && existingLines.length) {
       setMoneyLines(
@@ -237,7 +244,6 @@ export default function EditWorkOrderScreen() {
       setMoneyLines([{ id: uid(), label: "Labor", amount: 0 }]);
     }
 
-    // ✅ disclaimer + signature fields
     setDisclaimer((wo as any)?.disclaimer ?? DEFAULT_DISCLAIMER);
     setCustomerSignature((wo as any)?.customerSignature ?? "");
     setCustomerSignedName((wo as any)?.customerSignedName ?? "");
@@ -379,8 +385,8 @@ export default function EditWorkOrderScreen() {
 
       const lines = (moneyLines ?? []).map((l) => ({
         id: String(l.id ?? uid()),
-        label: clean(l.label),
-        amount: Number.isFinite(Number(l.amount)) ? Number(l.amount) : 0,
+        label: clean((l as any).label),
+        amount: Number.isFinite(Number((l as any).amount)) ? Number((l as any).amount) : 0,
       }));
       const totals = computeTotals(lines, DEFAULT_TAX_RATE);
 
@@ -432,7 +438,16 @@ export default function EditWorkOrderScreen() {
   const clearSignature = useCallback(() => {
     Alert.alert("Clear signature?", "This will remove the saved customer signature.", [
       { text: "Cancel", style: "cancel" },
-      { text: "Clear", style: "destructive", onPress: () => setCustomerSignature("") },
+      {
+        text: "Clear",
+        style: "destructive",
+        onPress: () => {
+          setCustomerSignature("");
+          // also clear saved signature fields if you want
+          // setCustomerSignedName("");
+          // setCustomerSignedDate("");
+        },
+      },
     ]);
   }, []);
 
@@ -450,6 +465,12 @@ export default function EditWorkOrderScreen() {
       return;
     }
 
+    const signIso = isoFromYYYYMMDD(customerSignedDate);
+    if (clean(customerSignedDate) && !signIso) {
+      Alert.alert("Signed date format", "Use the picker (or YYYY-MM-DD).");
+      return;
+    }
+
     const mileage = numFromText(mileageText);
     if (clean(mileageText) && mileage === undefined) {
       Alert.alert("Miles format", "Enter a number (example: 12.5).");
@@ -458,8 +479,8 @@ export default function EditWorkOrderScreen() {
 
     const normalizedLines = (moneyLines ?? []).map((l) => ({
       id: String(l.id ?? uid()),
-      label: clean(l.label),
-      amount: Number.isFinite(Number(l.amount)) ? Number(l.amount) : 0,
+      label: clean((l as any).label),
+      amount: Number.isFinite(Number((l as any).amount)) ? Number((l as any).amount) : 0,
     }));
     const totals = computeTotals(normalizedLines, DEFAULT_TAX_RATE);
 
@@ -491,11 +512,12 @@ export default function EditWorkOrderScreen() {
 
       if (!updated) {
         Alert.alert("Not found", "This work order no longer exists.");
-        router.back();
+        goJobs();
         return;
       }
 
-      router.back();
+      // ✅ after save, always go to Jobs list
+      goJobs();
     } catch (e: any) {
       Alert.alert("Save failed", e?.message ?? "Unknown error");
     } finally {
@@ -516,7 +538,7 @@ export default function EditWorkOrderScreen() {
     customerSignedName,
     customerSignedDate,
     id,
-    router,
+    goJobs,
   ]);
 
   const confirmDelete = useCallback(() => {
@@ -528,11 +550,11 @@ export default function EditWorkOrderScreen() {
         onPress: async () => {
           const ok = await deleteWorkOrder(String(id));
           if (!ok) Alert.alert("Not found", "It may have already been deleted.");
-          router.back();
+          goJobs();
         },
       },
     ]);
-  }, [id, router]);
+  }, [id, goJobs]);
 
   /** ---------------- render: not found ---------------- */
   if (!loaded) {
@@ -543,8 +565,8 @@ export default function EditWorkOrderScreen() {
         <Text style={{ color: colors.mutedText }}>
           This Work Order ID doesn't exist (it may have been deleted).
         </Text>
-        <Pressable onPress={() => router.back()} style={ui.buttonGhost}>
-          <Text style={ui.buttonGhostText}>Back</Text>
+        <Pressable onPress={goJobs} style={ui.buttonGhost}>
+          <Text style={ui.buttonGhostText}>Back to Jobs</Text>
         </Pressable>
       </View>
     );
@@ -841,13 +863,54 @@ export default function EditWorkOrderScreen() {
 
           <View style={fieldGrid.item}>
             <Field label="Date">
-              <TextInput
-                value={customerSignedDate}
-                onChangeText={setCustomerSignedDate}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={colors.mutedText}
-                style={ui.input}
-              />
+              <Pressable
+                onPress={() => setSignedDatePickerOpen(true)}
+                style={({ pressed }) => ({
+                  padding: 12,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.cardPressed : colors.card,
+                })}
+              >
+                <Text style={{ color: customerSignedDate ? colors.text : colors.mutedText, fontWeight: "800" }}>
+                  {customerSignedDate ? customerSignedDate : "Pick a date"}
+                </Text>
+              </Pressable>
+
+              {signedDatePickerOpen && (
+                <View style={{ marginTop: 8 }}>
+                  <DateTimePicker
+                    value={
+                      customerSignedDate
+                        ? new Date(isoFromYYYYMMDD(customerSignedDate) ?? Date.now())
+                        : new Date()
+                    }
+                    mode="date"
+                    display={Platform.OS === "ios" ? "spinner" : "default"}
+                    onChange={(event, date) => {
+                      if (Platform.OS !== "ios") setSignedDatePickerOpen(false);
+                      if (!date) return;
+                      setCustomerSignedDate(ymdFromIso(date.toISOString()));
+                    }}
+                  />
+
+                  {Platform.OS === "ios" && (
+                    <Pressable
+                      onPress={() => setSignedDatePickerOpen(false)}
+                      style={[ui.buttonGhost, { alignSelf: "flex-start", marginTop: 8 }]}
+                    >
+                      <Text style={ui.buttonGhostText}>Done</Text>
+                    </Pressable>
+                  )}
+
+                  {!!customerSignedDate && (
+                    <Pressable onPress={() => setCustomerSignedDate("")} hitSlop={10} style={{ marginTop: 8 }}>
+                      <Text style={{ color: colors.danger, fontWeight: "800" }}>Clear date</Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
             </Field>
           </View>
         </View>
@@ -915,7 +978,8 @@ export default function EditWorkOrderScreen() {
       {/* Bottom actions */}
       <View style={fieldGrid.container}>
         <View style={fieldGrid.item}>
-          <Pressable onPress={() => router.back()} style={[ui.buttonGhost, { width: "100%" }]}>
+          {/* ✅ Cancel goes to Jobs list, not “back” (dashboard) */}
+          <Pressable onPress={goJobs} style={[ui.buttonGhost, { width: "100%" }]}>
             <Text style={ui.buttonGhostText}>Cancel</Text>
           </Pressable>
         </View>

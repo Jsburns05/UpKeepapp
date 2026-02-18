@@ -1,3 +1,5 @@
+// src/data/types.ts
+
 export type WorkOrderStatus = "scheduled" | "in-progress" | "complete";
 
 export type MoneyLineItem = {
@@ -7,7 +9,7 @@ export type MoneyLineItem = {
 };
 
 export type WorkOrderMoney = {
-  taxRate: number; // 0.07
+  taxRate: number; // e.g. 0.07
   lines: MoneyLineItem[];
   subtotal: number;
   tax: number;
@@ -20,14 +22,14 @@ export type Invoice = {
   id: string;
   workOrderId: string;
 
-  businessName: string;      // "UpKeep Home & Office Services"
-  legalName: string;         // "JMB Solutions LLC"
+  businessName: string; // "UpKeep Home & Office Services"
+  legalName: string; // "JMB Solutions LLC"
 
   customerName?: string;
   customerId?: string;
 
-  title: string;             // invoice title
-  description?: string;      // from notes or custom
+  title: string; // invoice title
+  description?: string; // from notes or custom
 
   taxRate: number;
   lines: MoneyLineItem[];
@@ -36,11 +38,23 @@ export type Invoice = {
   tax: number;
   total: number;
 
-  status: InvoiceStatus;     // paid/unpaid
+  status: InvoiceStatus; // draft/paid
   paidAt?: string;
 
   createdAt: string;
   updatedAt: string;
+
+  /** ✅ Work-order snapshot fields (copied at invoice creation, optional) */
+  disclaimer?: string;
+
+  customerSignature?: string; // data URL
+  customerSignedName?: string;
+  customerSignedDate?: string;
+
+  photos?: string[];
+
+  scheduledFor?: string; // ISO date string
+  mileage?: number;
 };
 
 export type WorkOrder = {
@@ -51,13 +65,22 @@ export type WorkOrder = {
   customerId?: string;
 
   status: WorkOrderStatus;
-  scheduledFor?: string;
+  scheduledFor?: string; // ISO date string
   notes?: string;
 
   mileage?: number;
 
-  money?: WorkOrderMoney;     // ✅ money lines + totals
-  invoiceId?: string;         // ✅ link to invoice
+  money?: WorkOrderMoney; // ✅ money lines + totals
+  invoiceId?: string; // ✅ link to invoice
+
+  /** ✅ Persisted extras used by your Edit Work Order screen */
+  photos?: string[];
+
+  disclaimer?: string;
+
+  customerSignature?: string; // data URL
+  customerSignedName?: string;
+  customerSignedDate?: string;
 
   createdAt: string;
   updatedAt: string;
